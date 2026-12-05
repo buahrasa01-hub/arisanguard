@@ -58,7 +58,7 @@ tUSD8: <span class="mono">0x456569838f1d43009A91ebA4263147Afd7233483</span> ·
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
 <script>
 const RPC="https://rpc-test.qday.info", TUSD8="0x456569838f1d43009A91ebA4263147Afd7233483";
-const GUARD="__GUARD_ADDRESS__"; // replaced at deploy time
+const GUARD="0x0000000000000000000000000000000000000000"; // replaced at deploy time
 document.getElementById('caddr').textContent=GUARD;
 const ABI=["function createCircle(uint256,uint8,uint32) returns (uint256)","function join(uint256)",
 "function contribute(uint256)","function payout(uint256)","function claimDeposit(uint256)",
