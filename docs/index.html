@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ArisanGuard — rotating savings in tUSD8 on Aevum</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0b1020;color:#eef1ff}
+.wrap{max-width:960px;margin:auto;padding:28px 18px 60px}
+h1{font-size:42px;margin:8px 0}.sub{color:#aab4d8;font-size:18px;line-height:1.5}
+.card{background:#151c36;border:1px solid #2a3560;border-radius:16px;padding:20px;margin:18px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+button{background:#f5b942;color:#111;border:0;border-radius:10px;padding:12px 18px;font-weight:700;cursor:pointer}
+button.ghost{background:#232c52;color:#eef1ff}input,select{background:#0b1020;color:#fff;border:1px solid #2a3560;border-radius:8px;padding:10px;width:100%;box-sizing:border-box}
+label{font-size:13px;color:#aab4d8;display:block;margin:10px 0 4px}.mono{font-family:ui-monospace,monospace;word-break:break-all}
+.pill{display:inline-block;background:#1e7a4f;border-radius:99px;padding:3px 10px;font-size:12px}
+#log{white-space:pre-wrap;font-size:13px;color:#bfe3c8}.seat{display:inline-block;margin:4px;padding:8px 12px;border-radius:99px;background:#232c52}
+.seat.next{background:#f5b942;color:#111;font-weight:700}.seat.paid{outline:2px solid #1e7a4f}
+</style></head><body><div class="wrap">
+<span class="pill">Aevum Testnet · chain 44005 · tUSD8</span>
+<h1>🪙 ArisanGuard</h1>
+<p class="sub">Arisan is Indonesia's rotating savings circle: friends each pay in every round,
+and one member takes the whole pot — rotating until everyone has had a turn.
+ArisanGuard puts that pot in escrow on Aevum. A one-contribution deposit covers anyone
+who skips a round, so the recipient is <b>never short-changed</b> and nobody chases payments in a group chat.</p>
+
+<div class="card"><h3>Live chain</h3><div id="chain" class="mono">reading Aevum RPC…</div>
+<p><button id="connect">Connect wallet</button> <span id="acct" class="mono"></span></p>
+<p class="sub" style="font-size:14px">No wallet? The demo circle below is a labelled simulation.
+With a wallet on Aevum Testnet you can create, join, contribute and pay out for real (test tokens only).
+Get tQDAY + tUSD8 from the <a href="https://faucet.qday.info" style="color:#f5b942">QDay faucet</a>.</p></div>
+
+<div class="grid">
+<div class="card"><h3>1 · Create a circle</h3>
+<label>Contribution per round (tUSD8)</label><input id="amt" type="number" value="10" min="0.01" step="0.01">
+<label>Members (3–20)</label><input id="n" type="number" value="5" min="3" max="20">
+<label>Round length (days)</label><input id="days" type="number" value="7" min="1" max="90">
+<p><button id="create">Create circle</button></p></div>
+
+<div class="card"><h3>2 · Join / pay / payout</h3>
+<label>Circle ID</label><input id="cid" type="number" value="0" min="0">
+<p><button id="join">Join (locks deposit)</button>
+<button id="pay" class="ghost">Contribute this round</button>
+<button id="out" class="ghost">Release pot</button>
+<button id="claim" class="ghost">Claim deposit back</button></p>
+<label>Your payee name (confirmation of payee)</label><input id="pname" placeholder="Sari — Warung Kopi">
+<p><button id="setname" class="ghost">Set payee name</button></p></div>
+</div>
+
+<div class="card"><h3>Circle state</h3><div id="state">—</div><p><button id="refresh" class="ghost">Refresh from chain</button></p></div>
+
+<div class="card"><h3>Demo simulation (labelled, no chain writes)</h3>
+<div id="seats"></div><p id="simtxt"></p>
+<button id="sim" class="ghost">Simulate next round</button></div>
+
+<div class="card"><h3>Log</h3><div id="log"></div></div>
+<p class="sub" style="font-size:13px">Contract: <span class="mono" id="caddr"></span> ·
+tUSD8: <span class="mono">0x456569838f1d43009A91ebA4263147Afd7233483</span> ·
+<a href="https://explorer-test.qday.info" style="color:#f5b942">Explorer</a></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script>
+const RPC="https://rpc-test.qday.info", TUSD8="0x456569838f1d43009A91ebA4263147Afd7233483";
+const GUARD="__GUARD_ADDRESS__"; // replaced at deploy time
+document.getElementById('caddr').textContent=GUARD;
+const ABI=["function createCircle(uint256,uint8,uint32) returns (uint256)","function join(uint256)",
+"function contribute(uint256)","function payout(uint256)","function claimDeposit(uint256)",
+"function setPayeeName(string)","function circleCount() view returns (uint256)",
+"function getCircle(uint256) view returns (address,uint256,uint8,uint32,uint64,uint8,uint8,address[])",
+"function paidInRound(uint256,uint256,address) view returns (bool)","function payeeName(address) view returns (string)"];
+const ERC20=["function approve(address,uint256) returns (bool)","function balanceOf(address) view returns (uint256)"];
+const log=m=>{document.getElementById('log').textContent+=m+"\n"};
+let signer=null, guard=null, token=null;
+const read=new ethers.Contract(GUARD,ABI,new ethers.JsonRpcProvider(RPC));
+async function chainInfo(){try{const p=new ethers.JsonRpcProvider(RPC);
+ const [b,bal]=await Promise.all([p.getBlockNumber(),new ethers.Contract(TUSD8,ERC20,p).balanceOf(GUARD)]);
+ document.getElementById('chain').textContent=`block ${b} · ArisanGuard escrow ${ethers.formatUnits(bal,6)} tUSD8 · circles ${await read.circleCount()}`;
+}catch(e){document.getElementById('chain').textContent="RPC read failed: "+e.message}}
+async function refresh(){try{const id=+document.getElementById('cid').value;const c=await read.getCircle(id);
+ const phases=["Open — waiting for members","Active","Finished","Cancelled"];
+ let seats="";for(let i=0;i<c[7].length;i++){const paid=c[6]==1?await read.paidInRound(id,c[5],c[7][i]):false;
+  const nm=await read.payeeName(c[7][i]);
+  seats+=`<span class="seat ${i==c[5]&&c[6]==1?'next':''} ${paid?'paid':''}">${nm||c[7][i].slice(0,8)+'…'}${i==c[5]&&c[6]==1?' ← next pot':''}${paid?' ✓ paid':''}</span>`}
+ document.getElementById('state').innerHTML=
+ `Circle #${id}: <b>${phases[c[6]]}</b> · ${ethers.formatUnits(c[1],6)} tUSD8 × ${c[2]} members · pot ${ethers.formatUnits(c[1]*BigInt(c[2]),6)} tUSD8 · round ${Math.min(+c[5]+1,c[2])}/${c[2]}<br>${seats||'no members yet'}`;
+}catch(e){document.getElementById('state').textContent="No such circle yet — create one above."}}
+document.getElementById('refresh').onclick=()=>{chainInfo();refresh()};
+document.getElementById('connect').onclick=async()=>{if(!window.ethereum)return log("No wallet found — install MetaMask.");
+ await ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0xABE5',chainName:'QDay Aevum Testnet',
+  nativeCurrency:{name:'tQDAY',symbol:'tQDAY',decimals:18},rpcUrls:[RPC],blockExplorerUrls:['https://explorer-test.qday.info']}]});
+ const p=new ethers.BrowserProvider(ethereum); signer=await p.getSigner();
+ guard=new ethers.Contract(GUARD,ABI,signer); token=new ethers.Contract(TUSD8,ERC20,signer);
+ document.getElementById('acct').textContent=await signer.getAddress(); log("Connected on Aevum Testnet.");};
+const need=()=>{if(!guard)throw new Error("Connect wallet first")};
+async function send(label,fn){try{need();log(label+"…");const tx=await fn();log("tx "+tx.hash);await tx.wait();log(label+" confirmed ✓");chainInfo();refresh();}
+ catch(e){log(label+" failed: "+(e.shortMessage||e.message))}}
+document.getElementById('create').onclick=()=>send("Create circle",()=>guard.createCircle(
+ ethers.parseUnits(document.getElementById('amt').value,6),+document.getElementById('n').value,
+ +document.getElementById('days').value*86400));
+async function approveFor(id){const c=await read.getCircle(id);const tx=await token.approve(GUARD,c[1]);await tx.wait();}
+document.getElementById('join').onclick=()=>send("Join",async()=>{const id=+document.getElementById('cid').value;await approveFor(id);return guard.join(id)});
+document.getElementById('pay').onclick=()=>send("Contribute",async()=>{const id=+document.getElementById('cid').value;await approveFor(id);return guard.contribute(id)});
+document.getElementById('out').onclick=()=>send("Release pot",()=>guard.payout(+document.getElementById('cid').value));
+document.getElementById('claim').onclick=()=>send("Claim deposit",()=>guard.claimDeposit(+document.getElementById('cid').value));
+document.getElementById('setname').onclick=()=>send("Set payee name",()=>guard.setPayeeName(document.getElementById('pname').value));
+// labelled simulation
+const names=["Sari","Budi","Rina","Agus","Dewi"];let round=0;
+function sim(){document.getElementById('seats').innerHTML=names.map((n,i)=>
+ `<span class="seat ${i==round?'next':''}">${n}${i==round?' ← takes 50 tUSD8 pot':''}</span>`).join('');
+ document.getElementById('simtxt').textContent=`Round ${round+1}/5: everyone pays 10 tUSD8, ${names[round]} receives the 50 tUSD8 pot. If someone skips, their 10 tUSD8 deposit covers the pot.`;}
+document.getElementById('sim').onclick=()=>{round=(round+1)%5;sim()};
+chainInfo();refresh();sim();
+</script></body></html>
